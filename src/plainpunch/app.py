@@ -217,54 +217,65 @@ def register_routes(app: Flask) -> None:
                     flash(str(error), "error")
         return render_template("kiosk.html")
 
+    @app.route("/corrections/new", defaults={"entry_id": None}, methods=["GET", "POST"])
     @app.route("/corrections/new/<int:entry_id>", methods=["GET", "POST"])
     @login_required
-    def request_correction(entry_id: int) -> ResponseReturnValue:
-        entry = database.query_one(
-            "SELECT * FROM time_entries WHERE id = ? AND user_id = ?", (entry_id, g.user["id"])
-        )
-        if entry is None:
-            abort(404)
+    def request_correction(entry_id: int | None) -> ResponseReturnValue:
+        user_id = int(g.user["id"])
+        entry = None
+        if entry_id is not None:
+            entry = database.query_one(
+                "SELECT * FROM time_entries WHERE id = ? AND user_id = ?", (entry_id, user_id)
+            )
+            if entry is None:
+                abort(404)
         if request.method == "POST":
+            db = database.get_db()
             try:
-                proposed_in = parse_local(request.form["clock_in"], app.config["TIMEZONE"])
-                proposed_out = (
-                    parse_local(request.form["clock_out"], app.config["TIMEZONE"])
-                    if request.form["clock_out"]
-                    else None
+                proposed_in = parse_local(
+                    request.form.get("clock_in", "").strip(), app.config["TIMEZONE"]
                 )
-                validate_shift(
-                    database.get_db(), int(g.user["id"]), entry_id, proposed_in, proposed_out
-                )
-                duplicate = database.query_one(
-                    "SELECT id FROM correction_requests WHERE entry_id=? AND status='pending'",
-                    (entry_id,),
-                )
+                clock_out = request.form.get("clock_out", "").strip()
+                proposed_out = parse_local(clock_out, app.config["TIMEZONE"]) if clock_out else None
+                if entry_id is None and (proposed_out is None or proposed_out > utc_now()):
+                    raise ValueError("Enter a clock-out time for a shift that has already ended.")
+                reason = request.form.get("reason", "").strip()
+                if not reason:
+                    raise ValueError("Explain why the correction is needed.")
+                db.execute("BEGIN IMMEDIATE")
+                validate_shift(db, user_id, entry_id, proposed_in, proposed_out)
+                if entry_id is None:
+                    duplicate = database.query_one(
+                        """SELECT id FROM correction_requests
+                        WHERE user_id=? AND entry_id IS NULL AND status='pending'
+                        AND proposed_clock_in=? AND proposed_clock_out=?""",
+                        (user_id, proposed_in, proposed_out),
+                    )
+                else:
+                    duplicate = database.query_one(
+                        "SELECT id FROM correction_requests WHERE entry_id=? AND status='pending'",
+                        (entry_id,),
+                    )
                 if duplicate:
-                    raise ValueError("A correction for this entry is already pending.")
+                    raise ValueError("A correction for this shift is already pending.")
             except ValueError as error:
+                db.rollback()
                 flash(str(error), "error")
-                return render_template("correction.html", entry=entry, local_input=local_input)
-            if proposed_out and proposed_out <= proposed_in:
-                flash("Clock-out must be later than clock-in.", "error")
-            elif not request.form["reason"].strip():
-                flash("Explain why the correction is needed.", "error")
             else:
-                db = database.get_db()
                 cursor = db.execute(
                     "INSERT INTO correction_requests(entry_id, user_id, proposed_clock_in, proposed_clock_out, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                     (
                         entry_id,
-                        g.user["id"],
+                        user_id,
                         proposed_in,
                         proposed_out,
-                        request.form["reason"].strip(),
+                        reason,
                         utc_now(),
                     ),
                 )
                 audit(
                     db,
-                    int(g.user["id"]),
+                    user_id,
                     "correction_requested",
                     "correction_request",
                     cursor.lastrowid,
@@ -349,43 +360,44 @@ def register_routes(app: Flask) -> None:
         ).fetchone()
         if correction is None:
             abort(404)
+        entry_id = correction["entry_id"]
+        clock_in = correction["proposed_clock_in"]
+        clock_out = correction["proposed_clock_out"]
+        detail: dict[str, Any] = {"entry_id": entry_id}
         if decision == "approved":
             try:
-                validate_shift(
-                    db,
-                    int(correction["user_id"]),
-                    int(correction["entry_id"]),
-                    correction["proposed_clock_in"],
-                    correction["proposed_clock_out"],
-                )
+                validate_shift(db, int(correction["user_id"]), entry_id, clock_in, clock_out)
             except ValueError as error:
+                db.rollback()
                 flash(str(error), "error")
                 return redirect(url_for("admin"))
-            original = db.execute(
-                "SELECT clock_in, clock_out FROM time_entries WHERE id = ?",
-                (correction["entry_id"],),
-            ).fetchone()
-            db.execute(
-                "UPDATE time_entries SET clock_in = ?, clock_out = ? WHERE id = ?",
-                (
-                    correction["proposed_clock_in"],
-                    correction["proposed_clock_out"],
-                    correction["entry_id"],
-                ),
-            )
+            before = None
+            if entry_id is None:
+                cursor = db.execute(
+                    "INSERT INTO time_entries(user_id, clock_in, clock_out, source) "
+                    "VALUES (?, ?, ?, 'web')",
+                    (correction["user_id"], clock_in, clock_out),
+                )
+                entry_id = cursor.lastrowid
+            else:
+                original = db.execute(
+                    "SELECT clock_in, clock_out FROM time_entries WHERE id = ?", (entry_id,)
+                ).fetchone()
+                before = dict(original)
+                db.execute(
+                    "UPDATE time_entries SET clock_in = ?, clock_out = ? WHERE id = ?",
+                    (clock_in, clock_out, entry_id),
+                )
             detail = {
-                "entry_id": correction["entry_id"],
-                "before": dict(original),
-                "after": {
-                    "clock_in": correction["proposed_clock_in"],
-                    "clock_out": correction["proposed_clock_out"],
-                },
+                "entry_id": entry_id,
+                "before": before,
+                "after": {"clock_in": clock_in, "clock_out": clock_out},
             }
-        else:
-            detail = {"entry_id": correction["entry_id"]}
         db.execute(
-            "UPDATE correction_requests SET status = ?, reviewer_id = ?, reviewer_note = ?, reviewed_at = ? WHERE id = ?",
+            "UPDATE correction_requests SET entry_id = ?, status = ?, reviewer_id = ?, "
+            "reviewer_note = ?, reviewed_at = ? WHERE id = ?",
             (
+                entry_id,
                 decision,
                 g.user["id"],
                 request.form.get("reviewer_note", "").strip(),

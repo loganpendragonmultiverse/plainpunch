@@ -9,7 +9,7 @@ It deliberately does **not** track location, screenshots, keystrokes, browser ac
 - Employee web sign-in and a privacy-preserving shared kiosk
 - Explicit shift and break punches
 - Personal history with calculated worked time
-- Correction requests with approve/reject review
+- Administrator-reviewed corrections for existing punches and completed missing shifts
 - Before-and-after evidence for approved corrections
 - Administrator-created users and CSV export
 - UTC storage with configurable local-time display
@@ -36,6 +36,10 @@ plainpunch init-db
 plainpunch create-admin --name "Administrator" --email admin@example.org --employee-code ADMIN
 flask --app plainpunch:create_app run --debug
 ```
+
+## Missed clock-in
+
+If a completed shift has no punch record, sign in and choose **Request a missing shift** above your recent history. Enter the actual clock-in and clock-out times and explain what happened. An administrator reviews it under **Pending corrections**. Approval creates the shift and records the decision in the audit history. If a punch record already exists, use **Request correction** on that shift instead.
 
 ## Data and backups
 

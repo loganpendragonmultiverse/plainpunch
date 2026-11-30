@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+
+### Added
+
+- Employees can request a completed missing shift from their dashboard using the actual clock-in and clock-out times. An administrator can approve or reject it, with an audit record of the decision (#16).
+- Existing SQLite databases upgrade in place and retain previous correction requests and decisions.
+
 ### Fixed
 
 - Make Export CSV and Work summaries readable on the Admin page, with visible keyboard focus and room to wrap on narrow screens (#13).

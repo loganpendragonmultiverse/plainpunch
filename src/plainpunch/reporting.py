@@ -93,14 +93,14 @@ def work_summary(
 
 
 def validate_shift(
-    db: sqlite3.Connection, user_id: int, entry_id: int, start: str, end: str | None
+    db: sqlite3.Connection, user_id: int, entry_id: int | None, start: str, end: str | None
 ) -> None:
     left = instant(start)
     right = instant(end) if end else datetime.max.replace(tzinfo=UTC)
     if right <= left:
         raise ValueError("Clock-out must be later than clock-in.")
     for row in db.execute(
-        "SELECT id,clock_in,clock_out FROM time_entries WHERE user_id=? AND id!=?",
+        "SELECT clock_in,clock_out FROM time_entries WHERE user_id=? AND id IS NOT ?",
         (user_id, entry_id),
     ):
         a = instant(row["clock_in"])

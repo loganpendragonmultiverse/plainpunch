@@ -32,7 +32,7 @@ def run(*args: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--image", default="forge-plainpunch-acceptance:1.1.2")
+    parser.add_argument("--image", default="forge-plainpunch-acceptance:1.2.0")
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
     repository = Path(__file__).resolve().parents[1]

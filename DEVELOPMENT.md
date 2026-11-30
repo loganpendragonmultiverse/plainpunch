@@ -8,7 +8,7 @@ PlainPunch uses a Flask application factory and the standard-library SQLite driv
 - Every punch, correction decision, and user creation adds an append-only audit event.
 - Do not add passive monitoring, inferred activity, hidden scoring, or location collection.
 - Keep kiosk actions stateless: a valid code/PIN makes one punch and does not reveal history.
-- Schema changes must be forward-compatible and documented before v1.1.
+- Schema changes must preserve existing data and have a documented upgrade path.
 - Never log passwords, PINs, session secrets, or raw CSRF tokens.
 
 ## Setup
@@ -19,6 +19,10 @@ python -m pip install -e ".[dev]"
 ```
 
 Run the quality gate documented in [TESTING.md](TESTING.md). Build distributions with `python -m build` after installing `build`.
+
+## Version 1.2.0
+
+Back up the SQLite database before upgrading. Normal startup migrates existing correction requests in one transaction. Missing-shift requests have no linked entry until approval and require both timestamps. Approval rechecks for overlaps, creates a closed entry, links the request to it, and records the decision and new timestamps in one transaction. Restore a pre-upgrade backup if rolling back to an older application version.
 
 
 ## Version 1.1.0: reviewed improvements
