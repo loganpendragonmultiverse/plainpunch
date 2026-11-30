@@ -34,19 +34,6 @@ CREATE TABLE IF NOT EXISTS breaks (
   started_at TEXT NOT NULL,
   ended_at TEXT
 );
-CREATE TABLE IF NOT EXISTS correction_requests (
-  id INTEGER PRIMARY KEY,
-  entry_id INTEGER NOT NULL REFERENCES time_entries(id),
-  user_id INTEGER NOT NULL REFERENCES users(id),
-  proposed_clock_in TEXT NOT NULL,
-  proposed_clock_out TEXT,
-  reason TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
-  reviewer_id INTEGER REFERENCES users(id),
-  reviewer_note TEXT,
-  created_at TEXT NOT NULL,
-  reviewed_at TEXT
-);
 CREATE TABLE IF NOT EXISTS audit_events (
   id INTEGER PRIMARY KEY,
   actor_id INTEGER REFERENCES users(id),
@@ -57,8 +44,24 @@ CREATE TABLE IF NOT EXISTS audit_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_entries_user_clock ON time_entries(user_id, clock_in);
-CREATE INDEX IF NOT EXISTS idx_corrections_status ON correction_requests(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at);
+"""
+
+CREATE_CORRECTIONS = """
+CREATE TABLE IF NOT EXISTS correction_requests (
+  id INTEGER PRIMARY KEY,
+  entry_id INTEGER REFERENCES time_entries(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  proposed_clock_in TEXT NOT NULL,
+  proposed_clock_out TEXT,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+  reviewer_id INTEGER REFERENCES users(id),
+  reviewer_note TEXT,
+  created_at TEXT NOT NULL,
+  reviewed_at TEXT,
+  CHECK(entry_id IS NOT NULL OR proposed_clock_out IS NOT NULL)
+)
 """
 
 
@@ -86,12 +89,33 @@ def init_db(path: str) -> None:
     database = connect(path)
     try:
         database.executescript(SCHEMA)
+        database.execute("BEGIN IMMEDIATE")
         if "session_version" not in {
             row["name"] for row in database.execute("PRAGMA table_info(users)")
         }:
             database.execute(
                 "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"
             )
+        database.execute(CREATE_CORRECTIONS)
+        if any(
+            row["name"] == "entry_id" and row["notnull"]
+            for row in database.execute("PRAGMA table_info(correction_requests)")
+        ):
+            database.execute("ALTER TABLE correction_requests RENAME TO legacy_corrections")
+            database.execute(CREATE_CORRECTIONS)
+            columns = (
+                "id, entry_id, user_id, proposed_clock_in, proposed_clock_out, reason, "
+                "status, reviewer_id, reviewer_note, created_at, reviewed_at"
+            )
+            database.execute(
+                f"INSERT INTO correction_requests ({columns}) "
+                f"SELECT {columns} FROM legacy_corrections"
+            )
+            database.execute("DROP TABLE legacy_corrections")
+        database.execute(
+            "CREATE INDEX IF NOT EXISTS idx_corrections_status "
+            "ON correction_requests(status, created_at)"
+        )
         database.commit()
     finally:
         database.close()

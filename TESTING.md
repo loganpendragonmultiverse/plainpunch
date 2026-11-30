@@ -14,6 +14,8 @@ python -m build
 
 Tests use temporary SQLite databases and cover the punch state machine, automatic break closure, CSRF enforcement, authentication, kiosk flow, correction requests and approval, export, and bootstrap CLI. The measured branch-coverage floor is 90%.
 
+Missing-shift coverage verifies submission without a punch, duplicate protection, administrator approval and rejection, approval-time overlap checks, audit evidence, and upgrading a database with existing corrections.
+
 Container smoke test:
 
 ```bash
@@ -39,6 +41,6 @@ Temporary synthetic SQLite fixtures compare both CSV routes for formula/control/
 
 `tests/test_install_recovery.py` verifies that bootstrap CLI and web defaults share one database, then exercises synthetic punches, a correction approval, session revocation, online SQLite backup and restore. It compares every authoritative table, checks before/after audit evidence, and signs in against the restored database. Release acceptance also installs the built wheel into a fresh virtual environment outside the source tree and repeats default bootstrap/login.
 
-After `python -m build`, run `python tests/accept_installed.py --wheel dist/plainpunch-1.1.2-py3-none-any.whl --report .forge-review/installed-acceptance.json`. This creates a fresh temporary virtual environment, installs the wheel outside the checkout, and exercises its console bootstrap and installed Flask routes. The existing six-platform CI matrix runs this check too; Windows exercises local Flask behavior, while Gunicorn/Docker deployment remains Linux-only.
+After `python -m build`, run `python tests/accept_installed.py --wheel dist/plainpunch-1.2.0-py3-none-any.whl --report .forge-review/installed-acceptance.json`. This creates a fresh temporary virtual environment, installs the wheel outside the checkout, and exercises its console bootstrap and installed Flask routes. The existing six-platform CI matrix runs this check too; Windows exercises local Flask behavior, while Gunicorn/Docker deployment remains Linux-only.
 
 Linux Docker acceptance: `python tests/accept_docker.py --report .forge-review/docker-acceptance.json`. This builds the documented Dockerfile and runs its real two-worker Gunicorn command with a disposable tmpfs database, no host ports and no runtime network. It checks HTTP bootstrap/login, repeated authenticated requests, health and administrator CSV. It stops only the container created by the check. It does not test a production reverse proxy or an operator's volume/backup storage.
