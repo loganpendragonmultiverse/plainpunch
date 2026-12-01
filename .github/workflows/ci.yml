@@ -11,7 +11,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.11", "3.14"]
-    runs-on: ${{ matrix.os }}
+    # The latest macOS ARM runner queue stalled for the Python 3.14 job.
+    runs-on: ${{ matrix.os == 'macos-latest' && matrix.python-version == '3.14' && 'macos-15' || matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
