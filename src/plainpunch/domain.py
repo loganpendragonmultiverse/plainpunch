@@ -115,13 +115,20 @@ def seconds_worked(clock_in: str, clock_out: str | None, breaks: list[sqlite3.Ro
     )
 
 
-def validate_user_inputs(
-    name: str, email: str, employee_code: str, password: str, pin: str
-) -> None:
-    """Enforce account input rules for CLI and HTTP callers."""
-    if not (name.strip() and email.strip() and employee_code.strip()):
-        raise ValueError("Name, email and employee code are required.")
+def validate_password(password: str) -> None:
     if len(password) < 12:
         raise ValueError("Password must be at least 12 characters.")
-    if not (4 <= len(pin) <= 12 and pin.isdigit()):
+
+
+def validate_user_inputs(
+    name: str, email: str, employee_code: str | None, password: str | None, pin: str | None
+) -> None:
+    """Validate account fields being set, including credentials when supplied."""
+    if not (name.strip() and email.strip()):
+        raise ValueError("Name and email are required.")
+    if employee_code is not None and not employee_code.strip():
+        raise ValueError("Employee code is required.")
+    if password is not None:
+        validate_password(password)
+    if pin is not None and not (4 <= len(pin) <= 12 and pin.isascii() and pin.isdigit()):
         raise ValueError("PIN must contain 4 to 12 digits.")

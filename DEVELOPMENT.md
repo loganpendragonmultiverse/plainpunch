@@ -20,6 +20,10 @@ python -m pip install -e ".[dev]"
 
 Run the quality gate documented in [TESTING.md](TESTING.md). Build distributions with `python -m build` after installing `build`.
 
+## Version 1.3.0
+
+Account removal reuses the existing `is_active` flag and keeps the original user row for foreign keys and report attribution. Removal checks for an open shift and updates the session revision in the same SQLite write transaction. Password and role changes also invalidate existing sessions. Account audit details exclude credentials. The kiosk defaults to enabled. Web-only accounts retain the existing schema with an internal unique identifier and an unset PIN. The identifier is omitted from report exports when the account has no kiosk credentials. No database schema change is required for this release.
+
 ## Version 1.2.0
 
 Back up the SQLite database before upgrading. Normal startup migrates existing correction requests in one transaction. Missing-shift requests have no linked entry until approval and require both timestamps. Approval rechecks for overlaps, creates a closed entry, links the request to it, and records the decision and new timestamps in one transaction. Restore a pre-upgrade backup if rolling back to an older application version.

@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}Edit account · PlainPunch{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <h1>Edit account</h1>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Name<input name="name" value="{{ request.form.get('name', user.name) }}" required></label>
+    <label>Email<input type="email" name="email" value="{{ request.form.get('email', user.email) }}" required></label>
+    {% if config.KIOSK_ENABLED %}
+      <label>Employee code<input name="employee_code" value="{{ request.form.get('employee_code', user.employee_code if user.pin_hash else '') }}" required></label>
+      <label>{{ 'New kiosk PIN (optional)' if user.pin_hash else 'Kiosk PIN' }}
+        <input type="password" name="pin" inputmode="numeric" pattern="[0-9]{4,12}" autocomplete="off"{% if not user.pin_hash %} required{% endif %}>
+      </label>
+    {% endif %}
+    {% if own_account %}
+      <p>Administrator · <a href="{{ url_for('change_password') }}">Change your password</a></p>
+    {% else %}
+      <label>New temporary password (optional)<input type="password" name="password" autocomplete="new-password" minlength="12"></label>
+      <label class="choice"><input type="checkbox" name="is_admin" value="1"{% if request.form.get('is_admin') == '1' or (request.method == 'GET' and user.is_admin) %} checked{% endif %}> Administrator</label>
+    {% endif %}
+    <button class="primary">Save account</button>
+  </form>
+  <a href="{{ url_for('admin', _anchor='people') }}">Cancel</a>
+</section>
+{% endblock %}
