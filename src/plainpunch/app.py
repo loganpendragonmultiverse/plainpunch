@@ -6,6 +6,7 @@ import csv
 import io
 import os
 import secrets
+import sqlite3
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -37,9 +38,11 @@ from plainpunch.domain import (
     punch,
     seconds_worked,
     utc_now,
+    validate_password,
     validate_user_inputs,
 )
 from plainpunch.reporting import parse_wall_time, validate_shift, work_summary
+from plainpunch.settings import kiosk_enabled
 
 View = TypeVar("View", bound=Callable[..., Any])
 
@@ -66,6 +69,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         MAX_CONTENT_LENGTH=64 * 1024,
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
         ADMIN_IDLE_SECONDS=int(os.environ.get("PLAINPUNCH_ADMIN_IDLE_SECONDS", "900")),
+        KIOSK_ENABLED=kiosk_enabled(),
     )
     if test_config:
         app.config.update(test_config)
@@ -80,6 +84,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 def register_security(app: Flask) -> None:
     @app.before_request
     def load_user_and_check_csrf() -> None:
+        if request.endpoint == "kiosk" and not app.config["KIOSK_ENABLED"]:
+            abort(404)
         g.user = None
         user_id = session.get("user_id")
         if user_id is not None:
@@ -145,6 +151,18 @@ def admin_required(view: View) -> View:
     return cast(View, wrapped)
 
 
+def begin_account_write() -> sqlite3.Connection:
+    db = database.get_db()
+    db.execute("BEGIN IMMEDIATE")
+    actor = database.query_one(
+        "SELECT id FROM users WHERE id=? AND is_active=1 AND session_version=?",
+        (g.user["id"], g.user["session_version"]),
+    )
+    if actor is None:
+        abort(403)
+    return db
+
+
 def register_routes(app: Flask) -> None:
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -175,6 +193,37 @@ def register_routes(app: Flask) -> None:
         session.clear()
         return redirect(url_for("login"))
 
+    @app.route("/account/password", methods=["GET", "POST"])
+    @login_required
+    def change_password() -> ResponseReturnValue:
+        if request.method == "POST":
+            password = request.form.get("new_password", "")
+            try:
+                if not check_password_hash(
+                    g.user["password_hash"], request.form.get("current_password", "")
+                ):
+                    raise ValueError("Current password did not match.")
+                validate_password(password)
+                if password != request.form.get("confirm_password"):
+                    raise ValueError("New passwords did not match.")
+            except ValueError as error:
+                flash(str(error), "error")
+            else:
+                password_hash = generate_password_hash(password, method="scrypt")
+                db = begin_account_write()
+                user_id = int(g.user["id"])
+                db.execute(
+                    "UPDATE users SET password_hash=?, session_version=session_version+1 WHERE id=?",
+                    (password_hash, user_id),
+                )
+                audit(db, user_id, "password_changed", "user", user_id, {})
+                db.commit()
+                session["session_version"] = g.user["session_version"] + 1
+                session["csrf_token"] = secrets.token_urlsafe(32)
+                flash("Password changed.", "success")
+                return redirect(url_for("dashboard"))
+        return render_template("password.html")
+
     @app.get("/")
     @login_required
     def dashboard() -> str:
@@ -192,9 +241,11 @@ def register_routes(app: Flask) -> None:
     @app.post("/punch/<action>")
     @login_required
     def do_punch(action: str) -> ResponseReturnValue:
+        db = begin_account_write()
         try:
-            flash(punch(database.get_db(), int(g.user["id"]), action), "success")
+            flash(punch(db, int(g.user["id"]), action), "success")
         except ValueError as error:
+            db.rollback()
             flash(str(error), "error")
         return redirect(url_for("dashboard"))
 
@@ -205,15 +256,20 @@ def register_routes(app: Flask) -> None:
                 "SELECT * FROM users WHERE employee_code = ? AND is_active = 1",
                 (request.form["employee_code"].strip(),),
             )
-            if not user or not check_password_hash(user["pin_hash"], request.form["pin"]):
+            if user is None or not check_password_hash(user["pin_hash"], request.form["pin"]):
                 flash("Employee code or PIN was not recognized.", "error")
             else:
+                db = database.get_db()
+                db.execute("BEGIN IMMEDIATE")
                 try:
-                    flash(
-                        punch(database.get_db(), int(user["id"]), request.form["action"], "kiosk"),
-                        "success",
-                    )
+                    if not database.query_one(
+                        "SELECT id FROM users WHERE id=? AND is_active=1 AND employee_code=? AND pin_hash=?",
+                        (user["id"], user["employee_code"], user["pin_hash"]),
+                    ):
+                        raise ValueError("Employee code or PIN was not recognized.")
+                    flash(punch(db, int(user["id"]), request.form["action"], "kiosk"), "success")
                 except ValueError as error:
+                    db.rollback()
                     flash(str(error), "error")
         return render_template("kiosk.html")
 
@@ -242,7 +298,7 @@ def register_routes(app: Flask) -> None:
                 reason = request.form.get("reason", "").strip()
                 if not reason:
                     raise ValueError("Explain why the correction is needed.")
-                db.execute("BEGIN IMMEDIATE")
+                begin_account_write()
                 validate_shift(db, user_id, entry_id, proposed_in, proposed_out)
                 if entry_id is None:
                     duplicate = database.query_one(
@@ -303,27 +359,29 @@ def register_routes(app: Flask) -> None:
     @app.post("/admin/users")
     @admin_required
     def create_user() -> ResponseReturnValue:
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+        use_kiosk = app.config["KIOSK_ENABLED"]
+        code = request.form.get("employee_code", "").strip() if use_kiosk else None
+        pin = request.form.get("pin", "") if use_kiosk else None
         try:
-            validate_user_inputs(
-                request.form["name"],
-                request.form["email"],
-                request.form["employee_code"],
-                request.form["password"],
-                request.form["pin"],
-            )
+            validate_user_inputs(name, email, code, password, pin)
         except ValueError as error:
             flash(str(error), "error")
             return redirect(url_for("admin"))
-        db = database.get_db()
+        password_hash = generate_password_hash(password, method="scrypt")
+        pin_hash = generate_password_hash(pin, method="scrypt") if pin is not None else ""
+        db = begin_account_write()
         try:
             cursor = db.execute(
                 "INSERT INTO users(name, email, employee_code, password_hash, pin_hash, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
-                    request.form["name"].strip(),
-                    request.form["email"].strip(),
-                    request.form["employee_code"].strip(),
-                    generate_password_hash(request.form["password"], method="scrypt"),
-                    generate_password_hash(request.form["pin"], method="scrypt"),
+                    name,
+                    email,
+                    code if code is not None else secrets.token_hex(16),
+                    password_hash,
+                    pin_hash,
                     int(request.form.get("is_admin") == "1"),
                     utc_now(),
                 ),
@@ -334,26 +392,118 @@ def register_routes(app: Flask) -> None:
                 "user_created",
                 "user",
                 cursor.lastrowid,
-                {"email": request.form["email"].strip()},
+                {"email": email},
             )
             db.commit()
             flash("User created.", "success")
-        except Exception as error:
+        except sqlite3.IntegrityError as error:
             db.rollback()
-            if "UNIQUE constraint" in str(error):
+            if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                 flash("That email or employee code is already in use.", "error")
             else:
                 raise
         return redirect(url_for("admin"))
+
+    @app.route("/admin/users/<int:user_id>/edit", methods=["GET", "POST"])
+    @admin_required
+    def edit_user(user_id: int) -> ResponseReturnValue:
+        db = begin_account_write() if request.method == "POST" else database.get_db()
+        user = database.query_one("SELECT * FROM users WHERE id=? AND is_active=1", (user_id,))
+        if user is None:
+            abort(404)
+        own_account = user_id == g.user["id"]
+        if request.method == "POST":
+            use_kiosk = app.config["KIOSK_ENABLED"]
+            name = request.form.get("name", "").strip()
+            email = request.form.get("email", "").strip()
+            code = request.form.get("employee_code", "").strip() if use_kiosk else None
+            pin = request.form.get("pin", "") if use_kiosk else ""
+            pin_to_validate = pin if use_kiosk and (pin or not user["pin_hash"]) else None
+            password = request.form.get("password", "") if not own_account else ""
+            is_admin = int(own_account or request.form.get("is_admin") == "1")
+            try:
+                validate_user_inputs(name, email, code, password or None, pin_to_validate)
+                new_password = (
+                    generate_password_hash(password, method="scrypt")
+                    if password
+                    else user["password_hash"]
+                )
+                new_pin = generate_password_hash(pin, method="scrypt") if pin else user["pin_hash"]
+                revoke = bool(
+                    password or pin or email != user["email"] or is_admin != user["is_admin"]
+                )
+                db.execute(
+                    """UPDATE users SET name=?, email=?, employee_code=?, password_hash=?,
+                    pin_hash=?, is_admin=?, session_version=session_version+? WHERE id=?""",
+                    (
+                        name,
+                        email,
+                        code if code is not None else user["employee_code"],
+                        new_password,
+                        new_pin,
+                        is_admin,
+                        int(revoke),
+                        user_id,
+                    ),
+                )
+            except ValueError as error:
+                db.rollback()
+                flash(str(error), "error")
+            except sqlite3.IntegrityError as error:
+                db.rollback()
+                if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                    raise
+                flash("That email or employee code is already in use.", "error")
+            else:
+                audit(
+                    db,
+                    int(g.user["id"]),
+                    "user_updated",
+                    "user",
+                    user_id,
+                    {
+                        "administrator": bool(is_admin),
+                        "password_reset": bool(password),
+                        "pin_reset": bool(pin),
+                    },
+                )
+                db.commit()
+                flash("Account updated.", "success")
+                if own_account and revoke:
+                    session["session_version"] = user["session_version"] + 1
+                return redirect(url_for("admin"))
+        return render_template("edit_user.html", user=user, own_account=own_account)
+
+    @app.route("/admin/users/<int:user_id>/remove", methods=["GET", "POST"])
+    @admin_required
+    def remove_user(user_id: int) -> ResponseReturnValue:
+        db = begin_account_write() if request.method == "POST" else database.get_db()
+        user = database.query_one("SELECT * FROM users WHERE id=? AND is_active=1", (user_id,))
+        if user is None:
+            abort(404)
+        if user_id == g.user["id"]:
+            abort(403)
+        if request.method == "POST":
+            if active_entry(db, user_id):
+                db.rollback()
+                flash("Close the person's open shift before removing their account.", "error")
+            else:
+                db.execute(
+                    "UPDATE users SET is_active=0, session_version=session_version+1 WHERE id=?",
+                    (user_id,),
+                )
+                audit(db, int(g.user["id"]), "user_removed", "user", user_id, {})
+                db.commit()
+                flash("Account removed. Time records and audit history were kept.", "success")
+            return redirect(url_for("admin"))
+        return render_template("remove_user.html", user=user)
 
     @app.post("/admin/corrections/<int:correction_id>/<decision>")
     @admin_required
     def review_correction(correction_id: int, decision: str) -> ResponseReturnValue:
         if decision not in {"approved", "rejected"}:
             abort(404)
-        db = database.get_db()
-        if not db.in_transaction:
-            db.execute("BEGIN IMMEDIATE")
+        db = begin_account_write()
         correction = db.execute(
             "SELECT * FROM correction_requests WHERE id = ? AND status = 'pending'",
             (correction_id,),
@@ -366,6 +516,10 @@ def register_routes(app: Flask) -> None:
         detail: dict[str, Any] = {"entry_id": entry_id}
         if decision == "approved":
             try:
+                if clock_out is None and not database.query_one(
+                    "SELECT id FROM users WHERE id=? AND is_active=1", (correction["user_id"],)
+                ):
+                    raise ValueError("A correction cannot reopen a shift for a removed account.")
                 validate_shift(db, int(correction["user_id"]), entry_id, clock_in, clock_out)
             except ValueError as error:
                 db.rollback()
@@ -420,7 +574,7 @@ def register_routes(app: Flask) -> None:
     @app.post("/admin/users/<int:user_id>/revoke-sessions")
     @admin_required
     def revoke_sessions(user_id: int) -> ResponseReturnValue:
-        db = database.get_db()
+        db = begin_account_write()
         if not db.execute("SELECT id FROM users WHERE id=?", (user_id,)).fetchone():
             abort(404)
         db.execute("UPDATE users SET session_version=session_version+1 WHERE id=?", (user_id,))
@@ -440,7 +594,9 @@ def register_routes(app: Flask) -> None:
             end = date.fromisoformat(request.args.get("end", today.isoformat()))
             group = request.args.get("group", "daily")
             rows = work_summary(database.get_db(), start, end, app.config["TIMEZONE"], group)
-            allowed = ["employee_code", "name", "period", "worked_seconds", "hours"]
+            allowed = ["name", "period", "worked_seconds", "hours"]
+            if app.config["KIOSK_ENABLED"]:
+                allowed.insert(0, "employee_code")
             columns = request.args.getlist("columns") or allowed
             if len(set(columns)) != len(columns) or any(
                 column not in allowed for column in columns
@@ -478,28 +634,28 @@ def register_routes(app: Flask) -> None:
     @admin_required
     def export_csv() -> ResponseReturnValue:
         rows = database.query_all(
-            "SELECT e.*, u.name, u.employee_code FROM time_entries e JOIN users u ON u.id = e.user_id ORDER BY e.clock_in"
+            """SELECT e.*, u.name, CASE WHEN u.pin_hash <> '' THEN u.employee_code ELSE '' END
+            AS employee_code FROM time_entries e JOIN users u ON u.id = e.user_id ORDER BY e.clock_in"""
         )
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        writer.writerow(
-            ["employee_code", "name", "clock_in_utc", "clock_out_utc", "worked_seconds", "source"]
-        )
+        headings = ["name", "clock_in_utc", "clock_out_utc", "worked_seconds", "source"]
+        use_kiosk = app.config["KIOSK_ENABLED"]
+        if use_kiosk:
+            headings.insert(0, "employee_code")
+        writer.writerow(headings)
         for row in rows:
             breaks = database.query_all("SELECT * FROM breaks WHERE entry_id = ?", (row["id"],))
-            writer.writerow(
-                [
-                    csv_cell(value)
-                    for value in [
-                        row["employee_code"],
-                        row["name"],
-                        row["clock_in"],
-                        row["clock_out"] or "",
-                        seconds_worked(row["clock_in"], row["clock_out"], breaks),
-                        row["source"],
-                    ]
-                ]
-            )
+            values = [
+                row["name"],
+                row["clock_in"],
+                row["clock_out"] or "",
+                seconds_worked(row["clock_in"], row["clock_out"], breaks),
+                row["source"],
+            ]
+            if use_kiosk:
+                values.insert(0, row["employee_code"])
+            writer.writerow([csv_cell(value) for value in values])
         return Response(
             output.getvalue(),
             mimetype="text/csv",

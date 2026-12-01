@@ -10,11 +10,16 @@
   <body>
     <header class="site-header">
       <a class="brand" href="{{ url_for('dashboard') if g.user else url_for('login') }}"><span>PP</span> PlainPunch</a>
-      <nav>
+      <nav aria-label="Main">
         {% if g.user %}
-          {% if g.user['is_admin'] %}<a href="{{ url_for('admin') }}">Admin</a>{% endif %}
+          <a href="{{ url_for('dashboard') }}"{% if request.endpoint == 'dashboard' %} aria-current="page"{% endif %}>Clock</a>
+          {% if g.user['is_admin'] %}
+            <a href="{{ url_for('admin') }}"{% if request.endpoint == 'admin' %} aria-current="page"{% endif %}>Admin</a>
+            <a href="{{ url_for('reports') }}"{% if request.endpoint == 'reports' %} aria-current="page"{% endif %}>Reports</a>
+          {% endif %}
+          <a href="{{ url_for('change_password') }}"{% if request.endpoint == 'change_password' %} aria-current="page"{% endif %}>Change password</a>
           <form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link-button">Sign out</button></form>
-        {% else %}<a href="{{ url_for('kiosk') }}">Shared kiosk</a>{% endif %}
+        {% elif config.KIOSK_ENABLED %}<a href="{{ url_for('kiosk') }}"{% if request.endpoint == 'kiosk' %} aria-current="page"{% endif %}>Shared kiosk</a>{% endif %}
       </nav>
     </header>
     <main>

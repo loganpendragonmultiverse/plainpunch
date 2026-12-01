@@ -42,7 +42,10 @@ def work_summary(
     tz = ZoneInfo(timezone)
     as_of = now or datetime.now(UTC)
     output: list[dict[str, Any]] = []
-    for user in db.execute("SELECT id,name,employee_code FROM users ORDER BY name"):
+    for user in db.execute(
+        """SELECT id,name,CASE WHEN pin_hash <> '' THEN employee_code ELSE '' END
+        AS employee_code FROM users ORDER BY name"""
+    ):
         spans: list[tuple[datetime, datetime]] = []
         for entry in db.execute("SELECT * FROM time_entries WHERE user_id=?", (user["id"],)):
             left, right = (

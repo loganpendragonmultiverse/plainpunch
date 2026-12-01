@@ -7,6 +7,7 @@ services:
       PLAINPUNCH_DATABASE: /data/plainpunch.sqlite3
       PLAINPUNCH_TIMEZONE: ${PLAINPUNCH_TIMEZONE:-UTC}
       PLAINPUNCH_SECURE_COOKIES: ${PLAINPUNCH_SECURE_COOKIES:-0}
+      PLAINPUNCH_KIOSK_ENABLED: ${PLAINPUNCH_KIOSK_ENABLED:-1}
     volumes:
       - plainpunch-data:/data
     ports:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import sys
 from getpass import getpass
 from pathlib import Path
@@ -13,6 +14,7 @@ from werkzeug.security import generate_password_hash
 
 from plainpunch.db import connect, init_db
 from plainpunch.domain import audit, utc_now, validate_user_inputs
+from plainpunch.settings import kiosk_enabled
 
 
 def parser() -> argparse.ArgumentParser:
@@ -30,7 +32,7 @@ def parser() -> argparse.ArgumentParser:
     admin = commands.add_parser("create-admin", help="Create the first administrator")
     admin.add_argument("--name", required=True)
     admin.add_argument("--email", required=True)
-    admin.add_argument("--employee-code", required=True)
+    admin.add_argument("--employee-code", required=kiosk_enabled())
     admin.add_argument("--password")
     admin.add_argument("--pin")
     return result
@@ -43,9 +45,11 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"Initialized {options.database}")
         return 0
     password = options.password or getpass("Password: ")
-    pin = options.pin or getpass("Kiosk PIN: ")
+    use_kiosk = kiosk_enabled()
+    employee_code = options.employee_code if use_kiosk else None
+    pin = (options.pin or getpass("Kiosk PIN: ")) if use_kiosk else None
     try:
-        validate_user_inputs(options.name, options.email, options.employee_code, password, pin)
+        validate_user_inputs(options.name, options.email, employee_code, password, pin)
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -56,9 +60,9 @@ def main(arguments: list[str] | None = None) -> int:
             (
                 options.name.strip(),
                 options.email.strip(),
-                options.employee_code.strip(),
+                employee_code.strip() if employee_code is not None else secrets.token_hex(16),
                 generate_password_hash(password, method="scrypt"),
-                generate_password_hash(pin, method="scrypt"),
+                generate_password_hash(pin, method="scrypt") if pin is not None else "",
                 utc_now(),
             ),
         )

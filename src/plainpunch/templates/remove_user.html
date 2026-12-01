@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}Remove account · PlainPunch{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <h1>Remove {{ user.name }}?</h1>
+  <p>This ends access for {{ user.email }}. Their time records, corrections, and audit history stay available to administrators.</p>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="danger">Remove account</button>
+  </form>
+  <a href="{{ url_for('admin', _anchor='people') }}">Cancel</a>
+</section>
+{% endblock %}

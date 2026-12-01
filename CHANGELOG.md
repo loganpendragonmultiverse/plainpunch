@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
+### Added
+
+- Add Clock, Admin, and Reports to the main navigation, with password changes available to any signed-in user.
+- Let administrators edit accounts, reset passwords, and remove access while preserving time records and audit history.
+- Add `PLAINPUNCH_KIOSK_ENABLED=0` for desktop-only operation. It disables the kiosk endpoint and removes employee-code and PIN inputs from account setup.
+
+### Changed
+
+- Update the CodeQL action and expand the supported Gunicorn range through 27.x.
+
 ## [1.2.0] - 2026-11-29
 
 ### Added

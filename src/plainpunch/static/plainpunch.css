@@ -24,3 +24,34 @@
 @media (max-width: 750px) {
   .hero-actions { margin-top: 1rem; }
 }
+
+.site-header {
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+}
+.site-header nav {
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+.site-header nav [aria-current="page"] {
+  text-decoration-thickness: .15em;
+  text-underline-offset: .2em;
+}
+.people li {
+  display: grid;
+  gap: .6rem;
+}
+.person-email {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.person-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+}
+.danger {
+  color: var(--red);
+  border-color: var(--red);
+}

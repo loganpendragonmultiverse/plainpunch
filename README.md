@@ -6,12 +6,12 @@ It deliberately does **not** track location, screenshots, keystrokes, browser ac
 
 ## What it includes
 
-- Employee web sign-in and a privacy-preserving shared kiosk
+- Employee web sign-in, self-service password changes, and an optional shared kiosk
 - Explicit shift and break punches
 - Personal history with calculated worked time
 - Administrator-reviewed corrections for existing punches and completed missing shifts
 - Before-and-after evidence for approved corrections
-- Administrator-created users and CSV export
+- In-app account management and administrator CSV export
 - UTC storage with configurable local-time display
 - SQLite, Docker Compose, health check, and documented backup path
 
@@ -40,6 +40,18 @@ flask --app plainpunch:create_app run --debug
 ## Missed clock-in
 
 If a completed shift has no punch record, sign in and choose **Request a missing shift** above your recent history. Enter the actual clock-in and clock-out times and explain what happened. An administrator reviews it under **Pending corrections**. Approval creates the shift and records the decision in the audit history. If a punch record already exists, use **Request correction** on that shift instead.
+
+## Accounts and navigation
+
+Use **Clock** to return to your time clock and **Change password** to replace an administrator-issued password or update your current one. A password change keeps your current browser signed in and ends your other sessions. Administrators can jump straight to **Admin** and **Reports**.
+
+Under **Admin → People**, administrators can edit names, email addresses, roles, and kiosk credentials, issue a new temporary password, revoke sessions, or remove access. Removing an account disables web and kiosk sign-in and preserves its shifts, corrections, audit history, and reserved email address. Close any open shift before removing the account. Administrators keep their own administrator access when editing their account.
+
+## Desk-only deployments
+
+Set `PLAINPUNCH_KIOSK_ENABLED=0` in the Docker Compose `.env` file and run `docker compose up -d --build` to apply it. For a direct Python install, export the same variable in the app and CLI environment. When disabled, `/kiosk` returns 404, account forms and CLI setup skip kiosk credentials, and exports omit the employee-code column. Existing kiosk credentials and historical punch sources stay in SQLite. If you enable the kiosk again, accounts created in desk-only mode can receive an employee code and PIN under **Admin → People → Edit**.
+
+For first-time desk-only setup, use the same `create-admin` command shown above and omit `--employee-code ADMIN`. The CLI prompts for a password.
 
 ## Data and backups
 
