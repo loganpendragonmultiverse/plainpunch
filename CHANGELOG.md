@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-01
+
+### Added
+
+- Let employees filter their own shift history by clock-in date and download the selected entries as CSV.
+- Show employees the status and review dates of their own correction requests.
+- Let administrators filter work-summary previews and CSV downloads to one person.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

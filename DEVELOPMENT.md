@@ -20,6 +20,10 @@ python -m pip install -e ".[dev]"
 
 Run the quality gate documented in [TESTING.md](TESTING.md). Build distributions with `python -m build` after installing `build`.
 
+## Version 1.4.0
+
+Personal history matches the clock-in instant against inclusive local dates converted to UTC. Each shift keeps its full recorded span. Work summaries continue clipping spans to report dates and can select one user by database ID. Both personal routes scope their queries to the authenticated user. The correction status page uses a user index created on normal startup and keeps reviewer notes in the administrator workflow.
+
 ## Version 1.3.0
 
 Account removal reuses the existing `is_active` flag and keeps the original user row for foreign keys and report attribution. Removal checks for an open shift and updates the session revision in the same SQLite write transaction. Password and role changes also invalidate existing sessions. Account audit details exclude credentials. The kiosk defaults to enabled. Web-only accounts retain the existing schema with an internal unique identifier and an unset PIN. The identifier is omitted from report exports when the account has no kiosk credentials. No database schema change is required for this release.

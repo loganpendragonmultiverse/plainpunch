@@ -116,6 +116,9 @@ def init_db(path: str) -> None:
             "CREATE INDEX IF NOT EXISTS idx_corrections_status "
             "ON correction_requests(status, created_at)"
         )
+        database.execute(
+            "CREATE INDEX IF NOT EXISTS idx_corrections_user ON correction_requests(user_id)"
+        )
         database.commit()
     finally:
         database.close()

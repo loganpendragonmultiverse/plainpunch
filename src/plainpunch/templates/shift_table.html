@@ -1,0 +1,20 @@
+{% macro shift_table(entries, empty_message) %}
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Clock in</th><th scope="col">Clock out</th><th scope="col">Worked</th><th scope="col">Source</th><th scope="col">Correction</th></tr></thead>
+    <tbody>
+      {% for entry in entries %}
+      <tr>
+        <td>{{ entry.clock_in|localtime }}</td>
+        <td>{{ entry.clock_out|localtime }}</td>
+        <td>{{ entry.worked_seconds|duration }}</td>
+        <td>{{ entry.source }}</td>
+        <td><a href="{{ url_for('request_correction', entry_id=entry.id) }}">Request correction</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">{{ empty_message }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}

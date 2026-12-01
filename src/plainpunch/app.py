@@ -9,7 +9,8 @@ import secrets
 import sqlite3
 import time
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as wall_clock
 from functools import wraps
 from pathlib import Path
 from typing import Any, TypeVar, cast
@@ -41,7 +42,7 @@ from plainpunch.domain import (
     validate_password,
     validate_user_inputs,
 )
-from plainpunch.reporting import parse_wall_time, validate_shift, work_summary
+from plainpunch.reporting import parse_wall_time, validate_date_range, validate_shift, work_summary
 from plainpunch.settings import kiosk_enabled
 
 View = TypeVar("View", bound=Callable[..., Any])
@@ -236,6 +237,74 @@ def register_routes(app: Flask) -> None:
         entries = [entry_view(row) for row in rows]
         return render_template(
             "dashboard.html", active=entry, active_break=current_break, entries=entries
+        )
+
+    @app.get("/history")
+    @login_required
+    def history() -> ResponseReturnValue:
+        timezone = ZoneInfo(app.config["TIMEZONE"])
+        today = datetime.now(timezone).date()
+        try:
+            start = date.fromisoformat(
+                request.args.get("start", (today - timedelta(days=29)).isoformat())
+            )
+            end = date.fromisoformat(request.args.get("end", today.isoformat()))
+            validate_date_range(start, end)
+            first = datetime.combine(start, wall_clock.min, timezone).astimezone(UTC)
+            last = datetime.combine(end + timedelta(days=1), wall_clock.min, timezone).astimezone(
+                UTC
+            )
+        except (ValueError, OverflowError):
+            abort(400, "Choose valid start and end dates in an inclusive range of up to 366 days.")
+        rows = database.query_all(
+            """SELECT * FROM time_entries WHERE user_id=?
+            AND julianday(clock_in) >= julianday(?) AND julianday(clock_in) < julianday(?)
+            ORDER BY clock_in DESC, id DESC""",
+            (g.user["id"], first.isoformat(), last.isoformat()),
+        )
+        entries = [entry_view(row) for row in rows]
+        if request.args.get("format") == "csv":
+            output = io.StringIO(newline="")
+            writer = csv.writer(output)
+            writer.writerow(["clock_in_utc", "clock_out_utc", "worked_seconds", "source"])
+            for entry in entries:
+                writer.writerow(
+                    [
+                        csv_cell(entry["clock_in"]),
+                        csv_cell(entry["clock_out"] or ""),
+                        entry["worked_seconds"],
+                        entry["source"],
+                    ]
+                )
+            return Response(
+                output.getvalue(),
+                mimetype="text/csv",
+                headers={"Content-Disposition": "attachment; filename=plainpunch-my-shifts.csv"},
+            )
+        return render_template(
+            "history.html", entries=entries, start=start, end=end, timezone=timezone.key
+        )
+
+    @app.get("/corrections")
+    @login_required
+    def correction_history() -> ResponseReturnValue:
+        try:
+            page = int(request.args.get("page", "1"))
+            if not 1 <= page <= 2**31:
+                raise ValueError
+        except ValueError:
+            abort(400, "Choose a valid page number.")
+        page_size = 50
+        items = database.query_all(
+            """SELECT proposed_clock_in, proposed_clock_out, status, created_at, reviewed_at
+            FROM correction_requests WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?""",
+            (g.user["id"], page_size + 1, (page - 1) * page_size),
+        )
+        return render_template(
+            "correction_history.html",
+            items=items[:page_size],
+            page=page,
+            has_next=len(items) > page_size,
         )
 
     @app.post("/punch/<action>")
@@ -587,13 +656,22 @@ def register_routes(app: Flask) -> None:
     @admin_required
     def reports() -> ResponseReturnValue:
         today = datetime.now(ZoneInfo(app.config["TIMEZONE"])).date()
+        people = database.query_all(
+            "SELECT id, name, email, is_active FROM users ORDER BY name, id"
+        )
         try:
             start = date.fromisoformat(
                 request.args.get("start", (today - timedelta(days=6)).isoformat())
             )
             end = date.fromisoformat(request.args.get("end", today.isoformat()))
             group = request.args.get("group", "daily")
-            rows = work_summary(database.get_db(), start, end, app.config["TIMEZONE"], group)
+            person = request.args.get("person")
+            user_id = int(person) if person else None
+            if user_id is not None and all(user["id"] != user_id for user in people):
+                raise ValueError("Choose an existing person.")
+            rows = work_summary(
+                database.get_db(), start, end, app.config["TIMEZONE"], group, user_id=user_id
+            )
             allowed = ["name", "period", "worked_seconds", "hours"]
             if app.config["KIOSK_ENABLED"]:
                 allowed.insert(0, "employee_code")
@@ -604,6 +682,8 @@ def register_routes(app: Flask) -> None:
                 raise ValueError("Select unique supported CSV columns.")
         except ValueError as error:
             abort(400, str(error))
+        except OverflowError:
+            abort(400, "Choose valid start and end dates.")
         delimiter = "semicolon" if request.args.get("delimiter") == "semicolon" else "comma"
         if request.args.get("format") == "csv":
             output = io.StringIO(newline="")
@@ -628,6 +708,8 @@ def register_routes(app: Flask) -> None:
             selected_columns=columns,
             delimiter=delimiter,
             timezone=app.config["TIMEZONE"],
+            people=people,
+            user_id=user_id,
         )
 
     @app.get("/admin/export.csv")

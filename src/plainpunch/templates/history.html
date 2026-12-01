@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% from 'shift_table.html' import shift_table %}
+{% block title %}Shift history · PlainPunch{% endblock %}
+{% block content %}
+<h1>Your shift history</h1>
+<p>Filter by clock-in date in {{ timezone }}. The CSV shows full shifts in UTC.</p>
+<form method="get" class="panel stack">
+  <label>Start date<input type="date" name="start" value="{{ start }}" required></label>
+  <label>End date (inclusive)<input type="date" name="end" value="{{ end }}" required></label>
+  <button type="submit" name="format" value="html" class="primary">View shifts</button>
+  <button type="submit" name="format" value="csv">Download CSV</button>
+</form>
+{{ shift_table(entries, 'No shifts started in this date range.') }}
+{% endblock %}

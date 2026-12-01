@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Correction status · PlainPunch{% endblock %}
+{% block content %}
+<h1>Your correction requests</h1>
+<div class="section-links">
+  <a href="{{ url_for('request_correction') }}">Request a missing shift</a>
+  <a href="{{ url_for('history') }}">Shift history</a>
+</div>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Requested</th><th scope="col">Proposed clock in</th><th scope="col">Proposed clock out</th><th scope="col">Status</th><th scope="col">Reviewed</th></tr></thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ item.created_at|localtime }}</td>
+        <td>{{ item.proposed_clock_in|localtime }}</td>
+        <td>{{ item.proposed_clock_out|localtime }}</td>
+        <td>{{ item.status|capitalize }}</td>
+        <td>{{ item.reviewed_at|localtime }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">{{ 'No requests on this page.' if page > 1 else 'You have no correction requests yet.' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if page > 1 or has_next %}
+<nav class="section-links" aria-label="Correction pages">
+  {% if page > 1 %}<a href="{{ url_for('correction_history', page=page-1) }}">Newer requests</a>{% endif %}
+  {% if has_next %}<a href="{{ url_for('correction_history', page=page+1) }}">Older requests</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
