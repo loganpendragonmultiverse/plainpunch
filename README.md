@@ -8,8 +8,8 @@ It deliberately does **not** track location, screenshots, keystrokes, browser ac
 
 - Employee web sign-in, self-service password changes, and an optional shared kiosk
 - Explicit shift and break punches
-- Personal history with calculated worked time
-- Administrator-reviewed corrections for existing punches and completed missing shifts
+- Personal shift history with date filters, CSV export, and calculated worked time
+- Administrator-reviewed corrections for existing punches and completed missing shifts, with an employee status view
 - Before-and-after evidence for approved corrections
 - In-app account management and administrator CSV export
 - UTC storage with configurable local-time display
@@ -46,6 +46,12 @@ If a completed shift has no punch record, sign in and choose **Request a missing
 Use **Clock** to return to your time clock and **Change password** to replace an administrator-issued password or update your current one. A password change keeps your current browser signed in and ends your other sessions. Administrators can jump straight to **Admin** and **Reports**.
 
 Under **Admin → People**, administrators can edit names, email addresses, roles, and kiosk credentials, issue a new temporary password, revoke sessions, or remove access. Removing an account disables web and kiosk sign-in and preserves its shifts, corrections, audit history, and reserved email address. Close any open shift before removing the account. Administrators keep their own administrator access when editing their account.
+
+## Shift history and reports
+
+From **Clock**, open **Shift history** for your own time entries or **Correction status** to see which of your requests are pending, approved, or rejected. Shift history uses the configured local date of clock-in, so a shift that crosses midnight belongs to the day it started. The CSV includes the entire selected shift and shows UTC timestamps.
+
+Administrators can choose a person under **Reports** to filter the preview and CSV to that person's work. Reports still apportion time across the local dates worked. Select **Everyone** for the team report. Removed accounts remain available for historical reporting.
 
 ## Desk-only deployments
 

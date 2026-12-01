@@ -55,3 +55,9 @@
   color: var(--red);
   border-color: var(--red);
 }
+.section-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1.25rem;
+  margin: 1rem 0;
+}

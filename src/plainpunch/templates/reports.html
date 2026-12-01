@@ -11,6 +11,14 @@
 <form method="get" class="panel stack">
   <label>Start date<input type="date" name="start" value="{{ start }}" required></label>
   <label>End date (inclusive)<input type="date" name="end" value="{{ end }}" required></label>
+  <label><span id="report-person-label">Person</span>
+    <select name="person" aria-labelledby="report-person-label">
+      <option value="">Everyone</option>
+      {% for person in people %}
+      <option value="{{ person.id }}"{% if person.id == user_id %} selected{% endif %}>{{ person.name }} ({{ person.email }}){% if not person.is_active %} · Removed{% endif %}</option>
+      {% endfor %}
+    </select>
+  </label>
   <label>Group
     <select name="group">
       <option value="daily"{% if group == 'daily' %} selected{% endif %}>Daily</option>

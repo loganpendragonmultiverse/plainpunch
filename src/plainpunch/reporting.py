@@ -34,18 +34,22 @@ def work_summary(
     timezone: str,
     group: str = "daily",
     now: datetime | None = None,
+    *,
+    user_id: int | None = None,
 ) -> list[dict[str, Any]]:
-    if end < start or (end - start).days > 365:
-        raise ValueError("Choose an inclusive range of at most 366 days.")
+    validate_date_range(start, end)
     if group not in {"daily", "weekly"}:
         raise ValueError("Choose daily or weekly grouping.")
     tz = ZoneInfo(timezone)
     as_of = now or datetime.now(UTC)
     output: list[dict[str, Any]] = []
-    for user in db.execute(
-        """SELECT id,name,CASE WHEN pin_hash <> '' THEN employee_code ELSE '' END
-        AS employee_code FROM users ORDER BY name"""
-    ):
+    users_sql = """SELECT id,name,CASE WHEN pin_hash <> '' THEN employee_code ELSE '' END
+    AS employee_code FROM users"""
+    if user_id is None:
+        users = db.execute(users_sql + " ORDER BY name")
+    else:
+        users = db.execute(users_sql + " WHERE id=?", (user_id,))
+    for user in users:
         spans: list[tuple[datetime, datetime]] = []
         for entry in db.execute("SELECT * FROM time_entries WHERE user_id=?", (user["id"],)):
             left, right = (
@@ -93,6 +97,11 @@ def work_summary(
             for period, seconds in buckets.items()
         )
     return output
+
+
+def validate_date_range(start: date, end: date) -> None:
+    if end < start or (end - start).days > 365:
+        raise ValueError("Choose an inclusive range of at most 366 days.")
 
 
 def validate_shift(

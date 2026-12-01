@@ -28,4 +28,9 @@ jobs:
       - run: coverage report
       - run: python -m pip_audit --skip-editable
       - run: python -m build
-      - run: python tests/accept_installed.py --wheel dist/plainpunch-1.3.0-py3-none-any.whl --report installed-acceptance.json
+      - run: python tests/accept_installed.py --wheel dist/plainpunch-1.4.0-py3-none-any.whl --report installed-acceptance.json
+      - name: Test both kiosk modes with Docker
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
+        run: |
+          python tests/accept_docker.py --report docker-kiosk-on.json
+          python tests/accept_docker.py --kiosk-disabled --report docker-kiosk-off.json

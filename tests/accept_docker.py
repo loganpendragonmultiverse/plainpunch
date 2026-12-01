@@ -39,7 +39,7 @@ def run(*args: str, capture: bool = False) -> subprocess.CompletedProcess[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--image", default="forge-plainpunch-acceptance:1.3.0")
+    parser.add_argument("--image", default="forge-plainpunch-acceptance:1.4.0")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--kiosk-disabled", action="store_true")
     args = parser.parse_args()
