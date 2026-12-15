@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · December 14, 2026
+
+- Reconcile overnight time across reporting periods.
+
 ## [Unreleased]
 
 ## [1.4.0] - 2026-12-01

@@ -50,3 +50,7 @@ After `python -m build`, run `python tests/accept_installed.py --wheel dist/plai
 Linux Docker acceptance: `python tests/accept_docker.py --report .forge-review/docker-acceptance.json`. This builds the documented Dockerfile and runs its real two-worker Gunicorn command with a disposable tmpfs database, no host ports and no runtime network. It checks HTTP bootstrap/login, repeated authenticated requests, health and administrator CSV. It stops only the container created by the check. It does not test a production reverse proxy or an operator's volume/backup storage.
 
 Run it again with `--kiosk-disabled` and a different report path to verify the desk-only bootstrap, kiosk route, and exports.
+
+## Reconcile overnight time across reporting periods
+
+Verify a midnight break and a shift crossing the Sunday to Monday boundary. Daily and weekly reports must each retain 45 minutes on either side.

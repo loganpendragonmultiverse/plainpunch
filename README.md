@@ -100,3 +100,7 @@ See [deployment controls](docs/deployment-controls.md). Validation includes stri
 Apply the same spreadsheet formula neutralization to the legacy administrator CSV export and work-summary CSV export.
 
 Both exports use one CSV cell helper. Text beginning with formula prefixes `=`, `+`, `-` or `@` after leading whitespace, or with tab, carriage return or newline, receives a leading apostrophe. CSV quoting still preserves Unicode, embedded quotes and multiline values. Numeric values keep their types. Prefix neutralization changes export presentation only; stored values, elapsed-time calculations, session authorization, break accounting and correction behavior are preserved. CSV is an interoperability format, not a payroll policy or complete backup.
+
+## Reconcile overnight time across reporting periods
+
+Verify a midnight break and a shift crossing the Sunday to Monday boundary. Daily and weekly reports must each retain 45 minutes on either side.
